@@ -99,15 +99,17 @@ weak connection, but enrolling, payments and claims need the internet; member da
 
 ## Real mobile money and SMS
 
-Mobile money goes through **Paystack** and SMS through **Arkesel** (`providers.py`). Each switches on when its key is
+Mobile money goes through **Paystack** and SMS through **mNotify** (`providers.py`). Each switches on when its key is
 set in Render (**caire-cover > Environment**), and the service redeploys.
 
 | Variable | Value |
 |---|---|
 | `PAYSTACK_SECRET_KEY` | Paystack **Settings > API Keys & Webhooks**. `sk_test_...` for trying it out, `sk_live_...` for real money |
-| `ARKESEL_API_KEY` | Arkesel dashboard, SMS API key |
-| `ARKESEL_SENDER` | Your approved sender ID (max 11 characters). Defaults to `CAIRE` |
+| `MNOTIFY_API_KEY` | mNotify dashboard, API key for the SMS API |
+| `MNOTIFY_SENDER` | Your sender ID registered and approved on mNotify (max 11 characters). Defaults to `CAIRE` |
 | `PAYSTACK_EMAIL_DOMAIN` | Optional. Paystack needs an email per customer; members get `<member-id>@<domain>`, default `example.com` (never receives mail) |
+
+Arkesel is also supported (`ARKESEL_API_KEY`, `ARKESEL_SENDER`) and is used only when no mNotify key is set.
 
 In Paystack, set the **Webhook URL** to `https://<your-app>.onrender.com/api/paystack/webhook`
 (Settings > API Keys & Webhooks, for test and live mode separately).
@@ -120,7 +122,7 @@ How it works:
   is marked **Check in Paystack** and gives no cover. If the desk cancels but the member pays anyway, cover still starts.
   The member gets an SMS saying how long they are covered.
 - **Claims:** the 4-digit code goes to the member by SMS and is never shown on the desk screen. If the SMS can't be sent
-  (e.g. no Arkesel credit), the claim isn't started and the desk sees why.
+  (e.g. no mNotify credit), the claim isn't started and the desk sees why.
 
 Paystack charges a fee per mobile money payment, taken from the amount received.
 

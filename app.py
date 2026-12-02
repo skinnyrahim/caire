@@ -10,7 +10,7 @@ approves, pays and spot-checks claims, but never their own) or admin (also
 manages staff). Every change is written to the audit log.
 
 Mobile money goes through Paystack (PAYSTACK_SECRET_KEY) and SMS through
-Arkesel (ARKESEL_API_KEY); see providers.py. Without a key, and only while
+mNotify (MNOTIFY_API_KEY) or Arkesel (ARKESEL_API_KEY); see providers.py. Without a key, and only while
 CAIRE_SIMULATE=1, that channel is simulated: the payment prompt is answered on
 the desk screen and the claim code is shown on a mock phone.
 """
@@ -165,6 +165,8 @@ def create_app(db_path=None, today=None):
     app.config["PAYSTACK_KEY"] = os.environ.get("PAYSTACK_SECRET_KEY", "").strip()
     # Paystack needs an email per customer; members rarely have one. example.com never receives mail.
     app.config["PAYSTACK_EMAIL_DOMAIN"] = os.environ.get("PAYSTACK_EMAIL_DOMAIN", "example.com").strip()
+    app.config["MNOTIFY_KEY"] = os.environ.get("MNOTIFY_API_KEY", "").strip()
+    app.config["MNOTIFY_SENDER"] = os.environ.get("MNOTIFY_SENDER", "CAIRE").strip()
     app.config["ARKESEL_KEY"] = os.environ.get("ARKESEL_API_KEY", "").strip()
     app.config["ARKESEL_SENDER"] = os.environ.get("ARKESEL_SENDER", "CAIRE").strip()
     # `today` can be a callable returning a date, for tests.
@@ -324,11 +326,18 @@ def create_app(db_path=None, today=None):
             p = "0" + p[3:]
         return p
 
+    def sms_live():
+        return bool(app.config["MNOTIFY_KEY"] or app.config["ARKESEL_KEY"])
+
     def send_sms(phone, text, required=True):
-        """Sends by Arkesel. `required` SMS (claim codes) raise if they can't be sent."""
-        if app.config["ARKESEL_KEY"]:
+        """Sends by mNotify, or Arkesel if only that is set up. `required` SMS (claim codes)
+        raise if they can't be sent."""
+        if app.config["MNOTIFY_KEY"] or app.config["ARKESEL_KEY"]:
             try:
-                providers.arkesel_send(app.config["ARKESEL_KEY"], app.config["ARKESEL_SENDER"], phone, text)
+                if app.config["MNOTIFY_KEY"]:
+                    providers.mnotify_send(app.config["MNOTIFY_KEY"], app.config["MNOTIFY_SENDER"], phone, text)
+                else:
+                    providers.arkesel_send(app.config["ARKESEL_KEY"], app.config["ARKESEL_SENDER"], phone, text)
                 return
             except ProviderError as e:
                 if required:
@@ -337,7 +346,7 @@ def create_app(db_path=None, today=None):
                 return
         if not app.config["SIMULATE"]:
             if required:
-                raise Bad("SMS is not set up yet. Ask the administrator to add the Arkesel API key.", 503)
+                raise Bad("SMS is not set up yet. Ask the administrator to add the mNotify API key.", 503)
             return
         app.logger.info("Simulated SMS to %s: %s", phone, text)
 
@@ -502,7 +511,7 @@ def create_app(db_path=None, today=None):
     @app.get("/api/config")
     def config():
         return jsonify({**CFG, "simulate": app.config["SIMULATE"], "today": td().isoformat(),
-                        "payments_live": bool(app.config["PAYSTACK_KEY"]), "sms_live": bool(app.config["ARKESEL_KEY"])})
+                        "payments_live": bool(app.config["PAYSTACK_KEY"]), "sms_live": sms_live()})
 
     @app.get("/api/members")
     def members():
@@ -748,7 +757,7 @@ def create_app(db_path=None, today=None):
                              "Share it only if you are at the clinic.")
         db().commit()  # only once the SMS has gone
         out = {"pending_id": pending_id, "member_name": m["name"], "phone": m["phone"], **data}
-        if app.config["SIMULATE"] and not app.config["ARKESEL_KEY"]:
+        if app.config["SIMULATE"] and not sms_live():
             out["simulated_code"] = otp
         return jsonify(out), 201
 
