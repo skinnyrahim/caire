@@ -1,4 +1,4 @@
-"""Mobile money (Paystack) and SMS (Arkesel) for CAIRE Cover.
+"""Mobile money (Paystack) and SMS (mNotify or Arkesel) for CAIRE Cover.
 
 Each function makes one HTTPS call and raises ProviderError with a message
 that can be shown to clinic staff. Tests replace these functions with fakes.
@@ -7,10 +7,12 @@ import hashlib
 import hmac
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 
 PAYSTACK_API = "https://api.paystack.co"
 ARKESEL_API = "https://sms.arkesel.com/api/v2/sms/send"
+MNOTIFY_API = "https://api.mnotify.com/api/sms/quick"
 
 # App network name -> Paystack mobile money provider code (Ghana).
 PAYSTACK_PROVIDERS = {"MTN MoMo": "mtn", "Telecel Cash": "vod", "AirtelTigo Money": "atl"}
@@ -57,6 +59,17 @@ def arkesel_send(api_key, sender, phone, message):
     """Sends one SMS. `phone` is a 10-digit Ghana number (0241234567)."""
     r = _call("POST", ARKESEL_API, {"api-key": api_key},
               {"sender": sender, "message": message, "recipients": ["233" + phone[1:]]})
+    if r.get("status") != "success":
+        raise ProviderError(r.get("message") or "The SMS could not be sent.")
+    return r
+
+
+# ---------- mNotify ----------
+def mnotify_send(api_key, sender, phone, message):
+    """Sends one SMS through mNotify's quick SMS API. `phone` is a 10-digit Ghana number (0241234567)."""
+    url = MNOTIFY_API + "?" + urllib.parse.urlencode({"key": api_key})
+    r = _call("POST", url, {}, {"recipient": [phone], "sender": sender, "message": message,
+                                "is_schedule": False, "schedule_date": ""})
     if r.get("status") != "success":
         raise ProviderError(r.get("message") or "The SMS could not be sent.")
     return r

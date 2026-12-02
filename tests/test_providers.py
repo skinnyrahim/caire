@@ -1,4 +1,4 @@
-"""Paystack and Arkesel flows, with the providers replaced by fakes."""
+"""Paystack, mNotify and Arkesel flows, with the providers replaced by fakes."""
 import hashlib
 import hmac
 import json
@@ -37,8 +37,12 @@ class FakePaystack:
 def fakes(app, monkeypatch):  # noqa: F811
     ps, sms = FakePaystack(), []
     monkeypatch.setattr(providers, "paystack_request", ps)
-    monkeypatch.setattr(providers, "arkesel_send", lambda k, sender, phone, msg: sms.append((phone, msg)))
-    app.config.update(PAYSTACK_KEY=KEY, ARKESEL_KEY="ark", ARKESEL_SENDER="CAIRE")
+    monkeypatch.setattr(providers, "mnotify_send", lambda k, sender, phone, msg: sms.append((phone, msg)))
+
+    def no_arkesel(*a):
+        raise AssertionError("Arkesel used although mNotify is set up")
+    monkeypatch.setattr(providers, "arkesel_send", no_arkesel)
+    app.config.update(PAYSTACK_KEY=KEY, MNOTIFY_KEY="mn", MNOTIFY_SENDER="CAIRE", ARKESEL_KEY="ark")
     return ps, sms
 
 
@@ -182,14 +186,14 @@ def test_sms_failure_blocks_claim(desk, fakes, monkeypatch):
 
     def boom(*a):
         raise ProviderError("Insufficient SMS balance")
-    monkeypatch.setattr(providers, "arkesel_send", boom)
+    monkeypatch.setattr(providers, "mnotify_send", boom)
     r = desk.post("/api/claims/start", json={"member_id": mid, "type": "gap", "diagnosis": "x", "services": "y",
                                              "amount": 10, "visit_date": desk.clock["d"].isoformat()})
     assert r.status_code == 502 and "Insufficient SMS balance" in r.json["error"]
 
 
 def test_live_mode_without_keys_refuses(app, desk):  # no fakes: keys unset
-    app.config.update(SIMULATE=False, PAYSTACK_KEY="", ARKESEL_KEY="")
+    app.config.update(SIMULATE=False, PAYSTACK_KEY="", MNOTIFY_KEY="", ARKESEL_KEY="")
     mid = enrol(desk)
     r = desk.post("/api/payments", json={"member_id": mid, "network": "MTN MoMo"})
     assert r.status_code == 503 and "Paystack" in r.json["error"]
@@ -201,3 +205,35 @@ def test_signature_helper():
     assert providers.paystack_signature_ok("k", raw, sig)
     assert not providers.paystack_signature_ok("k", raw, "0" * 128)
     assert not providers.paystack_signature_ok("k", raw, None)
+
+
+def test_mnotify_request_format(monkeypatch):
+    seen = {}
+
+    def fake_call(method, url, headers, body=None, timeout=30):
+        seen.update(method=method, url=url, body=body)
+        return {"status": "success", "code": "2000", "message": "messages sent successfully"}
+    monkeypatch.setattr(providers, "_call", fake_call)
+    providers.mnotify_send("k&1", "CAIRE", "0241112233", "Your code is 1234")
+    assert seen["method"] == "POST"
+    assert seen["url"] == "https://api.mnotify.com/api/sms/quick?key=k%261"
+    assert seen["body"] == {"recipient": ["0241112233"], "sender": "CAIRE", "message": "Your code is 1234",
+                            "is_schedule": False, "schedule_date": ""}
+
+
+def test_mnotify_error_message(monkeypatch):
+    monkeypatch.setattr(providers, "_call", lambda *a, **k: {"status": "error", "code": "1003",
+                                                             "message": "Insufficient balance"})
+    with pytest.raises(ProviderError, match="Insufficient balance"):
+        providers.mnotify_send("k", "CAIRE", "0241112233", "x")
+
+
+def test_arkesel_used_when_only_it_is_set_up(app, desk, fakes, monkeypatch):
+    sent = []
+    monkeypatch.setattr(providers, "arkesel_send", lambda k, sender, phone, msg: sent.append(phone))
+    app.config["MNOTIFY_KEY"] = ""
+    mid = enrol(desk)
+    p = request_pay(desk, mid)
+    fakes[0].verify_status = "success"
+    desk.get(f"/api/payments/{p['id']}")
+    assert sent == ["0241112233"] and fakes[1] == []

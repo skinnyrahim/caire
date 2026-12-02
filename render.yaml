@@ -38,8 +38,9 @@ services:
         sync: false          # Render asks for this when you create the Blueprint
       # Real mobile money and SMS: add these in the service's Environment tab (see README).
       #   PAYSTACK_SECRET_KEY   sk_test_... to try, sk_live_... for real money
-      #   ARKESEL_API_KEY       from Arkesel > SMS API
-      #   ARKESEL_SENDER        approved sender ID, max 11 characters (default CAIRE)
+      #   MNOTIFY_API_KEY       from mNotify > API (SMS: claim codes and payment receipts)
+      #   MNOTIFY_SENDER        approved sender ID, max 11 characters (default CAIRE)
+      #   ARKESEL_API_KEY       optional alternative SMS provider, used only if mNotify isn't set
       #   PAYSTACK_EMAIL_DOMAIN optional; members' Paystack emails are <member-id>@<domain>
 
 databases:
