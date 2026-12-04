@@ -84,7 +84,8 @@ async function start() {
   if (ME.must_change) return showPwChange(true);
   CFG = await api('config');
   const sim = [!CFG.payments_live && 'Mobile money', !CFG.sms_live && 'SMS'].filter(Boolean);
-  $('#sub').textContent = 'Clinic desk, pilot' + (sim.length ? `. ${sim.join(' and ')} ${sim.length > 1 ? 'are' : 'is'} simulated.` : '');
+  $('#sub').textContent = 'Clinic desk, pilot' + (sim.length ? `. ${sim.join(' and ')} ${sim.length > 1 ? 'are' : 'is'} simulated.` : '')
+    + (CFG.payments_test ? ' Paystack test mode: real phones get no prompt or code; use Paystack test numbers.' : '');
   $('#foot').textContent = `Benefits per member per year: gap cover up to ${gh(CFG.gap_limit)}, hospital cash ${gh(CFG.cash_per_day)} a day for up to ${CFG.cash_max_days} days.`;
   $('#who').innerHTML = `${esc(ME.name)} <span class="mut">(${esc(ME.role)})</span> <button class="s" onclick="showPwChange(false)">Password</button><button class="s" onclick="logout()">Sign out</button>`;
   shell(true);

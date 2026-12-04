@@ -511,7 +511,8 @@ def create_app(db_path=None, today=None):
     @app.get("/api/config")
     def config():
         return jsonify({**CFG, "simulate": app.config["SIMULATE"], "today": td().isoformat(),
-                        "payments_live": bool(app.config["PAYSTACK_KEY"]), "sms_live": sms_live()})
+                        "payments_live": bool(app.config["PAYSTACK_KEY"]), "sms_live": sms_live(),
+                        "payments_test": app.config["PAYSTACK_KEY"].startswith("sk_test_")})
 
     @app.get("/api/members")
     def members():
@@ -584,6 +585,8 @@ def create_app(db_path=None, today=None):
             audit("payment_failed", p["member_id"], f"payment {p['id']}: {msg}")
         elif st:
             db().execute("UPDATE payments SET provider_status=?, message=? WHERE id=?", (st, msg, p["id"]))
+            if st != p["provider_status"]:  # log each new step Paystack reports, e.g. send_otp, pay_offline
+                audit("payment_waiting", p["member_id"], f"payment {p['id']}: Paystack status {st}" + (f": {msg}" if msg else ""))
 
     @app.post("/api/payments")
     def request_payment():
@@ -616,6 +619,7 @@ def create_app(db_path=None, today=None):
             except ProviderError as e:
                 db().execute("UPDATE payments SET status='declined', provider_status='error', message=?, settled_at=? WHERE id=?",
                              (str(e), now(), pid))
+                audit("payment_failed", m["id"], f"payment {pid}: Paystack refused it: {e}")
                 db().commit()
                 raise Bad(f"Mobile money: {e}", 502)
             apply_charge(get_payment(pid), data)
@@ -646,6 +650,8 @@ def create_app(db_path=None, today=None):
         try:
             data = paystack("POST", "/charge/submit_otp", {"otp": otp, "reference": p["reference"]})
         except ProviderError as e:
+            audit("payment_failed", p["member_id"], f"payment {pid}: Paystack refused the code: {e}")
+            db().commit()
             raise Bad(f"Mobile money: {e}", 502)
         apply_charge(p, data)
         db().commit()
