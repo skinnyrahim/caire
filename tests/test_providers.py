@@ -237,3 +237,21 @@ def test_arkesel_used_when_only_it_is_set_up(app, desk, fakes, monkeypatch):
     fakes[0].verify_status = "success"
     desk.get(f"/api/payments/{p['id']}")
     assert sent == ["0241112233"] and fakes[1] == []
+
+
+def test_paystack_answers_are_in_activity_log(desk, fakes):
+    ps, _ = fakes
+    ps.charge_status = "send_otp"
+    mid = enrol(desk)
+    request_pay(desk, mid, "Telecel Cash")
+    ps.charge_status = "error"
+    desk.post("/api/payments", json={"member_id": mid, "network": "MTN MoMo"})
+    log = [(a["action"], a["detail"]) for a in desk.get("/api/audit").json]
+    assert ("payment_waiting", "payment 1: Paystack status send_otp: Please complete authorization on your phone") in log
+    assert ("payment_failed", "payment 2: Paystack refused it: Invalid phone number") in log
+
+
+def test_config_reports_test_mode(app, desk, fakes):
+    assert desk.get("/api/config").json["payments_test"] is True
+    app.config["PAYSTACK_KEY"] = "sk_live_x"
+    assert desk.get("/api/config").json["payments_test"] is False
